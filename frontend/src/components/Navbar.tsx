@@ -1,84 +1,87 @@
-"use client";
 
-import { useEffect } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useNavigate } from "react-router-dom";
-import { Inter } from "next/font/google";
-
-const interFont = Inter({
-  weight: ["400", "500", "600", "700"],
-  subsets: ["latin"],
-});
 
 export function Navbar() {
-  const { user, isLoggingOut } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (user?.role === "physiotherapist") {
-      navigate("/physio-dashboard");
-    } else if (user?.role === "admin") {
-      navigate("/admin-dashboard");
-    } else if (user?.role === "patient") {
-      navigate("/patient-dashboard");
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate("/login");
+    } catch (error) {
+      console.error("Logout failed:", error);
     }
-  }, [user?.role, navigate]);
-
-  if (!user) {
-    return (
-      <nav className="border-b border-secondary/50 bg-white/90 backdrop-blur-sm sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <i className="dumbbell text-primary text-2xl" />
-            <span className="text-xl font-bold text-primary">FitTrack</span>
-          </div>
-          <div className="hidden sm:flex items-center gap-6">
-            <a href="#features" className="text-muted hover:text-primary transition-colors">Features</a>
-            <a href="#about" className="text-muted hover:text-primary transition-colors">About</a>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <a href="#login" className="btn-primary py-2 px-4 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors">
-            Get Started
-          </a>
-        </div>
-      </nav>
-    );
-  }
+  };
 
   return (
-    <nav className="border-b border-primary/20 bg-primary/5 backdrop-blur-sm sticky top-0 z-20">
-      <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+    <nav className="sticky top-0 z-20 border-b border-gray-200 bg-white/90 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+        {/* Logo */}
+        <button
+          onClick={() => navigate("/")}
+          className="flex items-center gap-3"
+        >
+          <span className="text-2xl" aria-hidden="true">
+            🏋️
+          </span>
+
+          <span className="text-xl font-bold text-blue-600">
+            FitTrack
+          </span>
+        </button>
+
+        {/* Navigation Links */}
+        <div className="hidden items-center gap-6 sm:flex">
+          <a
+            href="#features"
+            className="text-gray-600 transition-colors hover:text-blue-600"
+          >
+            Features
+          </a>
+
+          <a
+            href="#about"
+            className="text-gray-600 transition-colors hover:text-blue-600"
+          >
+            About
+          </a>
+        </div>
+
+        {/* User Actions */}
         <div className="flex items-center gap-3">
-          <i className="dumbbell text-primary text-2xl" />
-          <span className="text-xl font-bold text-primary">FitTrack</span>
-        </div>
-        <div className="hidden sm:flex items-center gap-6">
-          <a href="#features" className="text-primary hover:text-primary/90 transition-colors">Features</a>
-          <a href="#about" className="text-primary hover:text-primary/90 transition-colors">About</a>
-        </div>
-        <div className="flex items-center gap-2">
-          {user?.full_name && (
-            <span className="text-white font-medium">{user.full_name}</span>
-          )}
-          {user?.role !== "patient" && (
+          {!user ? (
             <button
-              onClick={() => navigate("/logout")}
-              className="btn-secondary py-2 px-4 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+              onClick={() => navigate("/login")}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
             >
-              Logout
+              Get Started
             </button>
-          )}
-          {user?.role === "patient" && (
-            <a
-              href="#patient-dashboard"
-              className="btn-primary py-2 px-4 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
-            >
-              Dashboard
-            </a>
+          ) : (
+            <>
+              <span className="font-medium text-gray-800">
+                {user.full_name || user.name || "User"}
+              </span>
+
+              {user.role === "patient" ? (
+                <button
+                  onClick={() => navigate("/patient-dashboard")}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  Dashboard
+                </button>
+              ) : (
+                <button onClick={handleLogout} className="rounded-lg bg-gray-200 px-4 py-2 text-sm font-medium text-gray-800 transition-colors hover:bg-gray-300">
+                  Logout
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
     </nav>
   );
 }
+
+export default Navbar;

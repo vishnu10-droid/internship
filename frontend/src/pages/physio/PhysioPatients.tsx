@@ -204,7 +204,7 @@ export function PhysioPatients() {
                             className={`w-1 h-1 rounded-full ${
                               i <= p.painTrend ? "bg-primary" : "bg-secondary"
                             }`}
-                          /></div>
+                          />
                         ))}
                       </div>
                       <small className="text-muted"> avg pain</small>

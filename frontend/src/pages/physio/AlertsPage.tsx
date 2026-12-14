@@ -205,7 +205,7 @@ export function AlertsPage() {
                       {alert.patient}
                     </td>
                     <td className="p-3">
-                      <span className={severityColor(alert.severity) + " px-2 py-1 rounded text-xs">
+                      <span className={severityColor(alert.severity) + " px-2 py-1 rounded text-xs"}>
                         {alert.type.replace(/_/g, " ")}
                       </span>
                     </td>

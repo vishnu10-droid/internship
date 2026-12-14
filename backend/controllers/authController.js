@@ -22,7 +22,7 @@ const issueSession = async (user) => {
   return { access_token: token, token_type: "bearer", expires_in: SESSION_DAYS * 86400 };
 };
 
-const hashPassword = async (password) => {
+export const hashPassword = async (password) => {
   const salt = randomBytes(16).toString("hex");
   const derived = await scrypt(password, salt, 64);
   return `${salt}:${derived.toString("hex")}`;

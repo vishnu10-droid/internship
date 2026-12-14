@@ -534,7 +534,7 @@ export function LandingPage() {
             </div>
           </div>
 
-          {/* Bottom footer */
+          {/* Bottom footer */}
           <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row justify-between align-items-center">
             <p className="text-white/60 text-sm">2026 PhysioTrack AI. All rights reserved.</p>
             <div className="flex items-center gap-4">
@@ -548,6 +548,7 @@ export function LandingPage() {
   );
 }
 
+const legacyLandingStyles = String.raw`
 /* Animations */
 @keyframes fade-in-0 {
   from { opacity: 0; transform: translateY(20px); }
@@ -564,3 +565,4 @@ export function LandingPage() {
     animation: none;
   }
 }
+`;

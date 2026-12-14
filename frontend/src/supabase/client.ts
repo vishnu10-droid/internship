@@ -1,5 +1,28 @@
 type ApiError = { message: string; status?: number };
 type ApiResult<T> = { data: T; error: ApiError | null };
+
+export type AdminAccount = {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  created_at?: string;
+};
+
+export type AdminOverviewData = {
+  patients: AdminAccount[];
+  therapists: AdminAccount[];
+  admins: AdminAccount[];
+  totalTherapists: number;
+  counts: Record<string, number>;
+  pendingAppointments: number;
+  appointments: Array<
+    Record<string, any> & { id: string; patient?: { full_name: string; email: string } | null }
+  >;
+  recentActivity: Array<
+    Record<string, any> & { id: string; record_type: string; actor?: AdminAccount | null }
+  >;
+};
 type Filter = { field: string; operator: "eq" | "gte" | "lte"; value: unknown };
 type AuthEvent = "SIGNED_IN" | "SIGNED_OUT";
 
@@ -76,6 +99,18 @@ const auth = {
         role: credentials.options.data.role,
         full_name: credentials.options.data.full_name,
       }),
+    });
+    if (!result.error) persistSession(result.data.session);
+    return { data: result.error ? { user: null } : result.data, error: result.error };
+  },
+  bootstrapAdmin: async (
+    credentials: { email: string; password: string; full_name: string },
+    setupKey: string,
+  ) => {
+    const result = await request<{ user: any; session: any }>("/auth/bootstrap-admin", {
+      method: "POST",
+      headers: { "x-admin-setup-key": setupKey },
+      body: JSON.stringify(credentials),
     });
     if (!result.error) persistSession(result.data.session);
     return { data: result.error ? { user: null } : result.data, error: result.error };
@@ -228,6 +263,54 @@ class RecordQuery implements PromiseLike<ApiResult<any>> {
 
 export const configureSupabase = () => ({
   auth,
+  admin: {
+    createFirstAccount: (
+      credentials: { full_name: string; email: string; password: string },
+      setupKey: string,
+    ) => auth.bootstrapAdmin(credentials, setupKey),
+    createUser: (credentials: {
+      full_name: string;
+      email: string;
+      password: string;
+      role?: "admin" | "physiotherapist";
+    }) =>
+      request<AdminAccount>("/admin/users", {
+        method: "POST",
+        body: JSON.stringify(credentials),
+      }),
+    listUsers: (params?: { role?: string; search?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.role) query.set("role", params.role);
+      if (params?.search) query.set("search", params.search);
+      const suffix = query.toString() ? `?${query.toString()}` : "";
+      return request<AdminAccount[]>(`/admin/users${suffix}`);
+    },
+    updateUser: (id: string, changes: { role?: string; full_name?: string }) =>
+      request<AdminAccount>(`/admin/users/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+    deleteUser: (id: string) =>
+      request<{ id: string }>(`/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    updateUserRole: (credentials: {
+      email: string;
+      role: "patient" | "physiotherapist" | "admin";
+    }) =>
+      request<AdminAccount>("/admin/users/role", {
+        method: "PATCH",
+        body: JSON.stringify(credentials),
+      }),
+    updateAppointmentStatus: (id: string, changes: { status: string; notes?: string }) =>
+      request<Record<string, any>>(`/admin/appointments/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }),
+    listAuditLogs: (limit = 100) =>
+      request<
+        Array<{ id: string; action?: string; details?: any; created_at?: string; actor?: AdminAccount | null }>
+      >(`/admin/logs?limit=${limit}`),
+    getOverview: () => request<AdminOverviewData>("/admin/overview"),
+  },
   from: (collection: string) => new RecordQuery(collection),
 });
 

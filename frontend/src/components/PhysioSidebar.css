@@ -15,6 +15,124 @@
   color: #172b4d;
 }
 
+.clinic-sidebar--patient {
+  border-right-color: #dcefe9;
+  background: #fbfefd;
+}
+
+.clinic-sidebar--patient .clinic-brand-mark {
+  background: #0f766e;
+}
+
+.clinic-sidebar--patient nav .clinic-nav-link:hover > svg:first-child,
+.clinic-sidebar--patient nav .clinic-nav-link.is-active > svg:first-child {
+  color: #0f766e;
+}
+
+.clinic-sidebar--patient nav .clinic-nav-link.is-active {
+  background: #e8f8f4;
+  color: #0f766e;
+}
+
+.clinic-sidebar--patient nav .clinic-nav-link.is-active::before {
+  background: #0f766e;
+}
+
+.clinic-sidebar--patient .clinic-profile-avatar {
+  border-color: #c9ede4;
+  background: #e8f8f4;
+  color: #0f766e;
+}
+
+.clinic-sidebar--admin {
+  border-right-color: #272e4a;
+  background: #171d35;
+  box-shadow: 8px 0 28px rgb(15 23 42 / 12%);
+  color: #f8fafc;
+}
+
+.clinic-sidebar--admin .clinic-brand {
+  border-bottom-color: #2b3452;
+}
+
+.clinic-sidebar--admin .clinic-brand-copy strong {
+  color: #f8fafc;
+}
+
+.clinic-sidebar--admin .clinic-brand-copy small {
+  color: #a7b2cc;
+}
+
+.clinic-sidebar--admin .clinic-brand-mark {
+  background: #7c6cf2;
+}
+
+.clinic-sidebar--admin .clinic-sidebar-close {
+  border-color: #37415f;
+  background: #202744;
+  color: #d8def0;
+}
+
+.clinic-sidebar--admin .clinic-section-label {
+  color: #8995b5;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link {
+  color: #c0c9df;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link > svg:first-child {
+  color: #97a3c0;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link:hover {
+  background: #222a47;
+  color: #fff;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link:hover > svg:first-child {
+  color: #b7adff;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link.is-active {
+  background: #302d5c;
+  color: #e4e0ff;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link.is-active::before {
+  background: #9c91ff;
+}
+
+.clinic-sidebar--admin nav .clinic-nav-link.is-active > svg:first-child {
+  color: #b7adff;
+}
+
+.clinic-sidebar--admin .clinic-sidebar-footer,
+.clinic-sidebar--admin .clinic-profile {
+  border-color: #2b3452;
+}
+
+.clinic-sidebar--admin .clinic-profile-avatar {
+  border-color: #494579;
+  background: #302d5c;
+  color: #d5d0ff;
+}
+
+.clinic-sidebar--admin .clinic-profile-copy strong {
+  color: #f8fafc;
+}
+
+.clinic-sidebar--admin .clinic-profile-copy span,
+.clinic-sidebar--admin .clinic-profile-menu-trigger {
+  color: #a7b2cc;
+}
+
+.clinic-sidebar--admin .clinic-profile-menu-trigger:hover,
+.clinic-sidebar--admin .clinic-profile-menu-trigger[aria-expanded="true"] {
+  background: #2b3452;
+  color: #fff;
+}
+
 .clinic-brand {
   display: flex;
   flex: none;

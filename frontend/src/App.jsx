@@ -39,6 +39,8 @@ import {
   Phone,
   MapPin,
   Star,
+  ArrowUp,
+  Send,
   ArrowRight,
   Quote,
   Stethoscope,
@@ -64,11 +66,26 @@ import {
 } from "recharts";
 import "./App.css";
 import "./components/PhysioSidebar.css";
+import "./pages/landing/landing-sections.css";
 import { supabase } from "./supabase";
+import { AdminDashboard } from "./pages/admin/Dashboard";
+import { AdminSetupPage } from "./pages/auth/AdminSetup";
 
-const initial = [];
-const week = [];
-const pain = [];
+// First-run content keeps the portal helpful while a new account has no
+// saved records. Saved account data replaces these examples automatically.
+const initial = [
+  { id: "demo-heel-slides", name: "Heel slides", note: "Gently improve knee bend while keeping your heel supported.", mins: 8, reps: "2 sets × 10 reps", level: "Beginner", c: "mint", done: true },
+  { id: "demo-leg-raise", name: "Straight leg raises", note: "Build controlled strength through your thigh and hip.", mins: 10, reps: "3 sets × 8 reps", level: "Beginner", c: "blue", done: false },
+  { id: "demo-bridge", name: "Glute bridge", note: "A steady, low-impact exercise for hip and core support.", mins: 12, reps: "2 sets × 12 reps", level: "Intermediate", c: "violet", done: false },
+  { id: "demo-stretch", name: "Hamstring stretch", note: "Ease into a comfortable stretch—never force the range.", mins: 6, reps: "3 × 30 seconds", level: "Beginner", c: "orange", done: false },
+];
+const week = [{ d: "Mon", value: 60 }, { d: "Tue", value: 82 }, { d: "Wed", value: 72 }, { d: "Thu", value: 90 }, { d: "Fri", value: 78 }, { d: "Sat", value: 88 }, { d: "Sun", value: 70 }];
+const pain = [{ d: "Mon", value: 5 }, { d: "Tue", value: 4 }, { d: "Wed", value: 4 }, { d: "Thu", value: 3 }, { d: "Fri", value: 3 }, { d: "Sat", value: 2 }, { d: "Sun", value: 2 }];
+const starterJournal = [
+  { id: "demo-journal-1", area: "Right knee", pain: 3, note: "Felt comfortable after the morning routine.", date: "Today" },
+  { id: "demo-journal-2", area: "Right knee", pain: 4, note: "A little stiff after sitting for a long time.", date: "Yesterday" },
+];
+const starterAppointments = [{ id: "demo-appointment-1", service: "Progress check-in", date: "2026-12-17", time: "10:30", doctor: "Dr. Olivia Parker", status: "confirmed" }];
 const get = (k, d) => {
   try {
     return JSON.parse(localStorage.getItem(k)) || d;
@@ -79,6 +96,7 @@ const get = (k, d) => {
 function App() {
   const [ex, setEx] = useState(initial);
   const [journal, setJournal] = useState([]);
+  const [appointments, setAppointments] = useState([]);
   const [toast, setToast] = useState("");
   const [loggedIn, setLoggedIn] = useState(
     false,
@@ -102,30 +120,43 @@ function App() {
     if (!currentUser) return;
 
     let cancelled = false;
+    const appointmentRequest =
+      currentUser.user_metadata?.role === "patient"
+        ? supabase.from("appointments").select("*").order("date", { ascending: true })
+        : Promise.resolve({ data: [], error: null });
     Promise.all([
       supabase.from("exercises").select("*").order("created_at", { ascending: true }),
       supabase.from("pain_logs").select("*").order("created_at", { ascending: false }),
-    ]).then(([exerciseResult, painResult]) => {
+      appointmentRequest,
+    ]).then(([exerciseResult, painResult, appointmentResult]) => {
       if (cancelled) return;
       if (exerciseResult.error) {
         console.error("Unable to load exercises:", exerciseResult.error.message);
-        setEx([]);
+        setEx(initial);
       } else {
-        setEx((exerciseResult.data || []).map((exercise) => ({
+        const savedExercises = (exerciseResult.data || []).map((exercise) => ({
           ...exercise,
           done: Boolean(exercise.completed ?? exercise.done),
-        })));
+        }));
+        setEx(savedExercises.length ? savedExercises : initial);
       }
       if (painResult.error) {
         console.error("Unable to load pain history:", painResult.error.message);
-        setJournal([]);
+        setJournal(starterJournal);
       } else {
-        setJournal((painResult.data || []).map((entry) => ({
+        const savedJournal = (painResult.data || []).map((entry) => ({
           ...entry,
           date: entry.created_at
             ? new Date(entry.created_at).toISOString().slice(0, 10)
             : "",
-        })));
+        }));
+        setJournal(savedJournal.length ? savedJournal : starterJournal);
+      }
+      if (appointmentResult.error) {
+        console.error("Unable to load appointments:", appointmentResult.error.message);
+        setAppointments(starterAppointments);
+      } else {
+        setAppointments(appointmentResult.data?.length ? appointmentResult.data : starterAppointments);
       }
       setDataOwner(currentUser.id);
     });
@@ -142,6 +173,11 @@ function App() {
     const exercise = ex.find((item) => item.id === id);
     if (!exercise) return;
     const completed = !exercise.done;
+    if (String(id).startsWith("demo-")) {
+      setEx((items) => items.map((item) => item.id === id ? { ...item, done: completed } : item));
+      notify(completed ? "Exercise marked complete" : "Exercise moved back to your plan");
+      return;
+    }
     const { error } = await supabase
       .from("exercises")
       .update({ completed })
@@ -150,18 +186,20 @@ function App() {
     setEx((a) => a.map((x) => (x.id === id ? { ...x, done: !x.done } : x)));
     notify("Exercise progress updated");
   };
-  const data = { ex, journal, setJournal, toggle, notify };
+  const data = { ex, journal, appointments, setJournal, toggle, notify };
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<LandingV2 page="home" />} />
-        <Route path="/about" element={<LandingV2 page="about" />} />
-        <Route path="/services" element={<LandingV2 page="services" />} />
-        <Route path="/doctors" element={<LandingV2 page="doctors" />} />
-        <Route path="/gallery" element={<LandingV2 page="gallery" />} />
-        <Route path="/blog" element={<LandingV2 page="blog" />} />
-        <Route path="/contact" element={<LandingV2 page="contact" />} />
+        <Route path="/" element={<LandingV2 page="home" currentUser={currentUser} />} />
+        <Route path="/about" element={<LandingV2 page="about" currentUser={currentUser} />} />
+        <Route path="/services" element={<LandingV2 page="services" currentUser={currentUser} />} />
+        <Route path="/doctors" element={<LandingV2 page="doctors" currentUser={currentUser} />} />
+        <Route path="/gallery" element={<LandingV2 page="gallery" currentUser={currentUser} />} />
+        <Route path="/blog" element={<LandingV2 page="blog" currentUser={currentUser} />} />
+        <Route path="/contact" element={<LandingV2 page="contact" currentUser={currentUser} />} />
         <Route path="/login" element={<Auth setLoggedIn={setLoggedIn} setUser={setCurrentUser} setDataOwner={setDataOwner} />} />
+        <Route path="/admin-login" element={<Auth setLoggedIn={setLoggedIn} setUser={setCurrentUser} setDataOwner={setDataOwner} />} />
+        <Route path="/admin-setup" element={<AdminSetupPage setLoggedIn={setLoggedIn} setUser={setCurrentUser} setDataOwner={setDataOwner} />} />
         <Route path="/register" element={<Auth setLoggedIn={setLoggedIn} setUser={setCurrentUser} setDataOwner={setDataOwner} />} />
         <Route
           path="/*"
@@ -185,157 +223,145 @@ function App() {
     </BrowserRouter>
   );
 }
-const dashboardNavigation = [
-  { label: "Dashboard", icon: LayoutDashboard, to: "/dashboard" },
-  {
-    label: "Patients",
-    icon: Users,
-    items: [
-      { label: "All Patients", to: "/dashboard?view=patients" },
-      { label: "Add Patient", to: "/settings?view=add-patient" },
-      { label: "Patient Records", to: "/reports?view=patient-records" },
-    ],
-  },
-  {
-    label: "Appointments",
-    icon: CalendarDays,
-    items: [
-      { label: "All Appointments", to: "/sessions?view=appointments" },
-      { label: "Book Appointment", to: "/sessions?view=book-appointment" },
-      { label: "Today's Appointments", to: "/sessions?view=today-appointments" },
-    ],
-  },
-  {
-    label: "Therapists",
-    icon: UserRound,
-    items: [
-      { label: "All Therapists", to: "/analytics?view=therapists" },
-      { label: "Add Therapist", to: "/settings?view=add-therapist" },
-      { label: "Therapist Schedule", to: "/schedule?view=therapist-schedule" },
-    ],
-  },
-  {
-    label: "Treatment Plans",
-    icon: ClipboardList,
-    items: [
-      { label: "All Treatment Plans", to: "/exercises?view=treatment-plans" },
-      { label: "Create Treatment Plan", to: "/exercises?view=create-treatment-plan" },
-      { label: "Patient Progress", to: "/analytics?view=patient-progress" },
-    ],
-  },
-  {
-    label: "Exercise Programs",
-    icon: Activity,
-    items: [
-      { label: "Exercise Library", to: "/exercises?view=exercise-library" },
-      { label: "Assign Exercises", to: "/exercises?view=assign-exercises" },
-      { label: "Exercise Compliance", to: "/analytics?view=exercise-compliance" },
-    ],
-  },
-  { label: "Schedule", icon: CalendarClock, to: "/schedule" },
-  { label: "Messages", icon: MessageCircle, to: "/reports?view=messages", badge: "3" },
-  { label: "Notifications", icon: Bell, to: "/dashboard?view=notifications", badge: " " },
-  {
-    label: "Medical Reports",
-    icon: FileChartColumn,
-    items: [
-      { label: "Patient Reports", to: "/reports?view=patient-reports" },
-      { label: "Progress Reports", to: "/analytics?view=progress-reports" },
-      { label: "Exercise Reports", to: "/reports?view=exercise-reports" },
-    ],
-  },
-  {
-    label: "Payments",
-    icon: CreditCard,
-    items: [
-      { label: "All Payments", to: "/settings?view=payments" },
-      { label: "Pending Payments", to: "/settings?view=pending-payments" },
-      { label: "Invoices", to: "/settings?view=invoices" },
-    ],
-  },
+const patientSidebarLinks = [
+  { label: "Overview", icon: LayoutDashboard, to: "/dashboard" },
+  { label: "My exercises", icon: Dumbbell, to: "/exercises" },
+  { label: "My sessions", icon: Play, to: "/sessions" },
+  { label: "My schedule", icon: CalendarDays, to: "/schedule" },
+  { label: "My progress", icon: TrendingUp, to: "/analytics" },
+  { label: "Pain tracker", icon: HeartPulse, to: "/pain" },
+  { label: "My reports", icon: FileChartColumn, to: "/reports" },
+  { label: "Settings", icon: Settings, to: "/settings" },
+  { label: "Help & support", icon: CircleHelp, to: "/support" },
 ];
-const bottomNavigation = [
-  {
-    label: "Settings",
-    icon: Settings,
-    items: [
-      { label: "Profile Settings", to: "/settings?view=profile-settings" },
-      { label: "Clinic Settings", to: "/settings?view=clinic-settings" },
-      { label: "Preferences", to: "/settings?view=preferences" },
-    ],
-  },
-  { label: "Help & Support", icon: CircleHelp, to: "/support" },
-];
-function SidebarNavItem({ item, isOpen, onToggle, onNavigate }) {
-  const location = useLocation();
-  const Icon = item.icon;
-  const currentLocation = `${location.pathname}${location.search}`;
-  const isCurrent = (to) => currentLocation === to;
 
-  if (!item.items) {
+const adminSidebarLinks = [
+  { label: "Admin overview", icon: LayoutDashboard, to: "/admin-dashboard" },
+  { label: "All patients", icon: Users, to: "/admin-patients" },
+  { label: "Physiotherapists", icon: Stethoscope, to: "/admin-physios" },
+  { label: "All appointments", icon: CalendarDays, to: "/admin-appointments" },
+  { label: "Exercise library", icon: Dumbbell, to: "/admin-exercises" },
+  { label: "Audit logs", icon: ClipboardList, to: "/admin-logs" },
+  { label: "Admin accounts", icon: UserRound, to: "/admin-accounts" },
+];
+
+function SidebarLinks({ links, onNavigate }) {
+  const location = useLocation();
+  return links.map(({ label, icon: Icon, to }) => {
+    const [path, hash] = to.split("#");
+    const isActive = location.pathname === path &&
+      (hash ? location.hash === `#${hash}` : !location.hash);
     return (
       <NavLink
-        end
-        to={item.to}
-        className={`clinic-nav-link${isCurrent(item.to) ? " is-active" : ""}`}
+        end={!hash}
+        key={to}
+        to={to}
+        className={`clinic-nav-link${isActive ? " is-active" : ""}`}
         onClick={onNavigate}
-        aria-current={isCurrent(item.to) ? "page" : false}
+        aria-current={isActive ? "page" : false}
       >
         <Icon aria-hidden="true" />
-        <span>{item.label}</span>
-        {item.badge && (
-          <b
-            className={`clinic-badge${item.label === "Notifications" ? " clinic-badge-dot" : ""}`}
-            aria-label={item.label === "Notifications" ? "Unread notification" : `${item.badge} unread messages`}
-          >
-            {item.badge}
-          </b>
-        )}
+        <span>{label}</span>
       </NavLink>
     );
-  }
+  });
+}
 
-  const hasActiveChild = item.items.some(({ to }) => isCurrent(to));
-  const expanded = isOpen || hasActiveChild;
-  const groupId = `clinic-subnav-${item.label.toLowerCase().replaceAll(" ", "-")}`;
+function DashboardSidebarFrame({
+  role,
+  mobile,
+  currentUser,
+  profileMenuOpen,
+  onToggleProfileMenu,
+  onClose,
+  onSignOut,
+  children,
+}) {
+  const isAdmin = role === "admin";
+  const dashboardPath = isAdmin ? "/admin-dashboard" : "/dashboard";
+  const name = currentUser?.user_metadata?.full_name || currentUser?.email || "User";
+  const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   return (
-    <div className={`clinic-nav-group${hasActiveChild ? " has-active-child" : ""}`}>
-      <button
-        type="button"
-        className="clinic-nav-link clinic-group-trigger"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        aria-controls={groupId}
-      >
-        <Icon aria-hidden="true" />
-        <span>{item.label}</span>
-        <ChevronDown className={`clinic-chevron${expanded ? " is-open" : ""}`} aria-hidden="true" />
-      </button>
-      {expanded && (
-        <div className="clinic-subnav" id={groupId}>
-          {item.items.map(({ label, to }) => (
-            <NavLink
-              key={label}
-              end
-              to={to}
-              className={isCurrent(to) ? "is-active" : undefined}
-              onClick={onNavigate}
-              aria-current={isCurrent(to) ? "page" : false}
-            >
-              {label}
-            </NavLink>
-          ))}
+    <aside
+      className={`clinic-sidebar clinic-sidebar--${role}${mobile ? " is-mobile-open" : ""}`}
+      id="clinic-sidebar"
+      aria-label={`${isAdmin ? "Admin" : "Patient"} navigation`}
+      role={mobile ? "dialog" : undefined}
+      aria-modal={mobile ? true : undefined}
+    >
+      <div className="clinic-brand">
+        <NavLink to={dashboardPath} onClick={onClose} aria-label={`PhysioCare ${role} dashboard`}>
+          <span className="clinic-brand-mark"><HeartPulse aria-hidden="true" /></span>
+          <span className="clinic-brand-copy">
+            <strong>PhysioCare</strong>
+            <small>{isAdmin ? "Admin Portal" : "Patient Portal"}</small>
+          </span>
+        </NavLink>
+        <button className="clinic-sidebar-close" type="button" aria-label="Close sidebar" onClick={onClose}>
+          <X />
+        </button>
+      </div>
+      <nav className="clinic-main-nav" aria-label={`${isAdmin ? "Admin" : "Patient"} menu`}>
+        <span className="clinic-section-label">{isAdmin ? "ADMINISTRATION" : "YOUR RECOVERY"}</span>
+        {children}
+      </nav>
+      <div className="clinic-sidebar-footer">
+        <div className="clinic-profile">
+          <div className="clinic-profile-avatar" aria-hidden="true">{initials}</div>
+          <div className="clinic-profile-copy">
+            <strong>{name}</strong>
+            <span>{isAdmin ? "Administrator" : "Patient"}</span>
+          </div>
+          <button
+            type="button"
+            className="clinic-profile-menu-trigger"
+            aria-label="Open profile actions"
+            aria-expanded={profileMenuOpen}
+            aria-haspopup="menu"
+            onClick={onToggleProfileMenu}
+          >
+            <Ellipsis aria-hidden="true" />
+          </button>
+          {profileMenuOpen && (
+            <div className="clinic-profile-menu" role="menu">
+              <NavLink
+                to={isAdmin ? "/admin-dashboard#admin-accounts" : "/settings"}
+                role="menuitem"
+                onClick={onClose}
+              >
+                {isAdmin ? "Admin accounts" : "Profile settings"}
+              </NavLink>
+              <button type="button" role="menuitem" onClick={onSignOut}>Sign out</button>
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </aside>
   );
 }
+
+function PatientSidebar(props) {
+  return (
+    <DashboardSidebarFrame {...props} role="patient">
+      <SidebarLinks links={patientSidebarLinks} onNavigate={props.onClose} />
+    </DashboardSidebarFrame>
+  );
+}
+
+function AdminSidebar(props) {
+  return (
+    <DashboardSidebarFrame {...props} role="admin">
+      <SidebarLinks links={adminSidebarLinks} onNavigate={props.onClose} />
+    </DashboardSidebarFrame>
+  );
+}
+
 function Layout(p) {
   const [mobile, setMobile] = useState(false);
   const [notes, setNotes] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState({});
+  const isAdmin = p.currentUser?.user_metadata?.role === "admin";
   useEffect(() => {
     if (!mobile) return undefined;
 
@@ -353,6 +379,13 @@ function Layout(p) {
   }, [mobile]);
 
   const closeMobile = () => setMobile(false);
+  const handleSignOut = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) console.error("Sign out failed:", error.message);
+    p.setLoggedIn(false);
+    setDataOwner(null);
+    p.setUser(null);
+  };
   return (
     <div className="shell">
       {mobile && (
@@ -363,117 +396,31 @@ function Layout(p) {
           onClick={closeMobile}
         />
       )}
-      <aside
-        className={`clinic-sidebar${mobile ? " is-mobile-open" : ""}`}
-        id="clinic-sidebar"
-        aria-label="Dashboard navigation"
-        role={mobile ? "dialog" : undefined}
-        aria-modal={mobile ? true : undefined}
-      >
-        <div className="clinic-brand">
-          <NavLink to="/dashboard" onClick={closeMobile} aria-label="PhysioCare dashboard">
-            <span className="clinic-brand-mark"><HeartPulse aria-hidden="true" /></span>
-            <span className="clinic-brand-copy">
-              <strong>PhysioCare</strong>
-              <small>Patient Portal</small>
-            </span>
-          </NavLink>
-          <button
-            className="clinic-sidebar-close"
-            type="button"
-            aria-label="Close sidebar"
-            onClick={closeMobile}
-          >
-            <X />
-          </button>
-        </div>
-        <nav className="clinic-main-nav" aria-label="Main navigation">
-          <span className="clinic-section-label">MAIN MENU</span>
-          {dashboardNavigation.map((item) => (
-            <SidebarNavItem
-              key={item.label}
-              item={item}
-              isOpen={Boolean(openGroups[item.label])}
-              onToggle={() =>
-                setOpenGroups((groups) => ({
-                  ...groups,
-                  [item.label]: !groups[item.label],
-                }))
-              }
-              onNavigate={closeMobile}
-            />
-          ))}
-        </nav>
-        <div className="clinic-sidebar-footer">
-          <nav className="clinic-bottom-nav" aria-label="Settings and support">
-            {bottomNavigation.map((item) => (
-              <SidebarNavItem
-                key={item.label}
-                item={item}
-                isOpen={Boolean(openGroups[item.label])}
-                onToggle={() =>
-                  setOpenGroups((groups) => ({
-                    ...groups,
-                    [item.label]: !groups[item.label],
-                  }))
-                }
-                onNavigate={closeMobile}
-              />
-            ))}
-          </nav>
-          <div className="clinic-profile">
-            <div className="clinic-profile-avatar" aria-hidden="true">
-              {(p.currentUser?.user_metadata?.full_name || "U")
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((part) => part[0])
-                .join("")
-                .toUpperCase()}
-            </div>
-            <div className="clinic-profile-copy">
-              <strong>{p.currentUser?.user_metadata?.full_name || p.currentUser?.email}</strong>
-              <span>{p.currentUser?.user_metadata?.role || "patient"}</span>
-            </div>
-            <button
-              type="button"
-              className="clinic-profile-menu-trigger"
-              aria-label="Open profile actions"
-              aria-expanded={profileMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setProfileMenuOpen((open) => !open)}
-            >
-              <Ellipsis aria-hidden="true" />
-            </button>
-            {profileMenuOpen && (
-              <div className="clinic-profile-menu" role="menu">
-                <NavLink
-                  to="/settings?view=profile-settings"
-                  role="menuitem"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    closeMobile();
-                  }}
-                >
-                  Profile settings
-                </NavLink>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    const { error } = await supabase.auth.signOut();
-                    if (error) console.error("Sign out failed:", error.message);
-                    p.setLoggedIn(false);
-                    setDataOwner(null);
-                    p.setUser(null);
-                  }}
-                >
-                  Sign out
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </aside>
+      {isAdmin ? (
+        <AdminSidebar
+          mobile={mobile}
+          currentUser={p.currentUser}
+          profileMenuOpen={profileMenuOpen}
+          onToggleProfileMenu={() => setProfileMenuOpen((open) => !open)}
+          onClose={() => {
+            setProfileMenuOpen(false);
+            closeMobile();
+          }}
+          onSignOut={handleSignOut}
+        />
+      ) : (
+        <PatientSidebar
+          mobile={mobile}
+          currentUser={p.currentUser}
+          profileMenuOpen={profileMenuOpen}
+          onToggleProfileMenu={() => setProfileMenuOpen((open) => !open)}
+          onClose={() => {
+            setProfileMenuOpen(false);
+            closeMobile();
+          }}
+          onSignOut={handleSignOut}
+        />
+      )}
       <main className="clinic-main">
         <header>
           <button
@@ -487,7 +434,7 @@ function Layout(p) {
             <Menu />
           </button>
           <div>
-            <small>Patient portal</small>
+            <small>{isAdmin ? "Administrator portal" : "Patient portal"}</small>
             <h1>Welcome back, {p.currentUser?.user_metadata?.full_name || "there"}</h1>
           </div>
           <div className="top">
@@ -516,15 +463,31 @@ function Layout(p) {
           )}
         </header>
         <Routes>
-          <Route path="/dashboard" element={<Overview {...p} />} />
-          <Route path="/exercises" element={<Exercises {...p} />} />
-          <Route path="/sessions" element={<Sessions {...p} />} />
-          <Route path="/schedule" element={<Sessions {...p} />} />
-          <Route path="/analytics" element={<Analytics {...p} />} />
-          <Route path="/pain" element={<Pain {...p} />} />
-          <Route path="/reports" element={<Reports {...p} />} />
-          <Route path="/support" element={<Reports {...p} />} />
-          <Route path="/settings" element={<SettingsPage {...p} />} />
+          {isAdmin ? (
+            <>
+              <Route path="/admin-dashboard" element={<AdminDashboard />} />
+              <Route path="/admin-patients" element={<AdminDashboard />} />
+              <Route path="/admin-physios" element={<AdminDashboard />} />
+              <Route path="/admin-appointments" element={<AdminDashboard />} />
+              <Route path="/admin-exercises" element={<AdminDashboard />} />
+              <Route path="/admin-logs" element={<AdminDashboard />} />
+              <Route path="/admin-accounts" element={<AdminDashboard />} />
+              <Route path="*" element={<Navigate to="/admin-dashboard" replace />} />
+            </>
+          ) : (
+            <>
+              <Route path="/dashboard" element={<Overview {...p} />} />
+              <Route path="/exercises" element={<Exercises {...p} />} />
+              <Route path="/sessions" element={<Sessions {...p} />} />
+              <Route path="/schedule" element={<Sessions {...p} />} />
+              <Route path="/analytics" element={<Analytics {...p} />} />
+              <Route path="/pain" element={<Pain {...p} />} />
+              <Route path="/reports" element={<Reports {...p} />} />
+              <Route path="/support" element={<Support />} />
+              <Route path="/settings" element={<SettingsPage {...p} />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </>
+          )}
         </Routes>
       </main>
     </div>
@@ -616,16 +579,21 @@ function Landing() {
     </div>
   );
 }
-function LandingV2({ page = "home" }) {
+function LandingV2({ page = "home", currentUser }) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [lightbox, setLightbox] = useState(null);
   const [testimonial, setTestimonial] = useState(0);
+  const [doctorFilter, setDoctorFilter] = useState("All specialists");
+  const [serviceFilter, setServiceFilter] = useState("All treatments");
   const doctors = [
     ["Dr. Olivia Parker", "Physiotherapist", "https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=700&q=85", "12 years experience", "Orthopaedic & mobility care", "Olivia helps people build strength and confidence after joint injuries, with a calm, goal-led approach."],
     ["Dr. James Wilson", "Sports injury specialist", "https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?auto=format&fit=crop&w=700&q=85", "10 years experience", "Sports & return-to-play", "James works with active people to recover from sports injuries and return to movement safely."],
     ["Dr. Amelia Ross", "Rehabilitation consultant", "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=700&q=85", "14 years experience", "Post-surgery rehabilitation", "Amelia creates practical recovery plans that support steady progress after surgery and complex injuries."],
+    ["Dr. Noah Bennett", "Orthopaedic physiotherapist", "https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=700&q=85", "9 years experience", "Orthopaedic & joint care", "Noah helps people rebuild strength and stability after joint injuries with clear, steady guidance."],
+    ["Dr. Priya Shah", "Rehabilitation consultant", "https://images.unsplash.com/photo-1582750433449-648ed127bb54?auto=format&fit=crop&w=700&q=85", "11 years experience", "Rehabilitation & mobility", "Priya creates calm, realistic plans that help people rebuild independence at their own pace."],
+    ["Dr. Ethan Carter", "Sports physiotherapist", "https://images.unsplash.com/photo-1651008376811-b90baee60c1f?auto=format&fit=crop&w=700&q=85", "8 years experience", "Sports injury & performance", "Ethan works with runners and teams to treat injuries and build resilient, confident movement."],
   ];
   const gallery = [
     "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=900&q=85",
@@ -634,6 +602,9 @@ function LandingV2({ page = "home" }) {
     "https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=900&q=85",
     "https://images.unsplash.com/photo-1584982751601-97dcc096659c?auto=format&fit=crop&w=900&q=85",
     "https://images.unsplash.com/photo-1538108149393-fbbd81895907?auto=format&fit=crop&w=900&q=85",
+    "https://images.unsplash.com/photo-1559757148-5c350d0d3c56?auto=format&fit=crop&w=900&q=85",
+    "https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=900&q=85",
+    "https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=900&q=85",
   ];
   const galleryNotes = [
     ["A welcoming first visit", "Our team takes time to understand what matters to you."],
@@ -642,6 +613,9 @@ function LandingV2({ page = "home" }) {
     ["A calm place to recover", "Thoughtful details help you feel at ease during your visit."],
     ["Movement with confidence", "Practical sessions focus on the everyday goals that matter."],
     ["Care that feels connected", "A friendly team makes your recovery a shared journey."],
+    ["Hands-on support", "Gentle techniques help ease tension and support easier movement."],
+    ["Building strength", "Simple, guided exercises help you feel steadier day by day."],
+    ["A team beside you", "We celebrate each small win along the way to recovery."],
   ];
   const testimonials = [
     ["The team made every part of my recovery feel achievable. I am back to walking pain-free and feel stronger every week.", "Sophia Martin", "Knee rehabilitation"],
@@ -655,17 +629,162 @@ function LandingV2({ page = "home" }) {
     ["Post-surgery rehab", "Build mobility safely after surgery with specialist guidance at every stage.", Activity, "#edfaf7"],
     ["Manual therapy", "Hands-on techniques that help your body move with greater ease.", Stethoscope, "#f4edff"],
     ["Home programmes", "Clear exercise plans and progress check-ins that fit your real life.", Calendar, "#eaf7ff"],
+    ["Balance & falls prevention", "Build steadiness and confidence to move through daily life with less worry.", Activity, "#f0fbf7"],
+    ["Workplace wellness", "Practical movement advice and posture support for a more comfortable working day.", ClipboardList, "#f7f0ff"],
   ];
+  const doctorFilters = ["All specialists", "Orthopaedics", "Sports recovery", "Rehabilitation"];
+  const visibleDoctors = doctors.filter(([, , , , specialty]) => {
+    if (doctorFilter === "All specialists") return true;
+    if (doctorFilter === "Orthopaedics") return specialty.toLowerCase().includes("orthopaedic");
+    if (doctorFilter === "Sports recovery") return specialty.toLowerCase().includes("sports");
+    return specialty.toLowerCase().includes("rehabilitation");
+  });
+  const serviceFilters = ["All treatments", "Pain relief", "Recovery", "Movement & strength"];
+  const serviceCategories = [
+    "Movement & strength", "Recovery", "Pain relief", "Recovery",
+    "Pain relief", "Movement & strength", "Movement & strength", "Pain relief",
+  ];
+  const visibleServices = services
+    .map((service, index) => ({ service, index, category: serviceCategories[index] }))
+    .filter(({ category }) => serviceFilter === "All treatments" || category === serviceFilter);
   const articles = [
     ["https://images.unsplash.com/photo-1559757175-0eb30cd8c063?auto=format&fit=crop&w=700&q=85", "15 Oct 2026", "Three ways to ease back pain at your desk", "Everyday movement", "Small, comfortable changes to your sitting routine can make the workday feel easier. Learn how gentle movement breaks and a better setup can support your back.", "4 min read"],
     ["https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&w=700&q=85", "08 Oct 2026", "How physiotherapy supports your recovery", "Your care journey", "Physiotherapy is more than exercises. Discover how clear goals, tailored movement, and regular check-ins can help you build confidence over time.", "6 min read"],
     ["https://images.unsplash.com/photo-1505751172876-fa1923c5c528?auto=format&fit=crop&w=700&q=85", "28 Sep 2026", "A guide to your first clinic appointment", "Getting started", "Knowing what to expect can help your first visit feel less daunting. Here is how to prepare and the questions you may want to bring.", "5 min read"],
+    ["https://images.unsplash.com/photo-1512290923902-8a9f81dc236c?auto=format&fit=crop&w=700&q=85", "18 Sep 2026", "Building strength after a knee injury", "Recovery guide", "A gradual, safe approach to rebuilding confidence in your knee, with practical exercises you can do at home.", "5 min read"],
+    ["https://images.unsplash.com/photo-1559757148-5c350d0d3c56?auto=format&fit=crop&w=700&q=85", "09 Sep 2026", "Why movement breaks matter during the day", "Everyday movement", "Short, regular movement breaks can ease stiffness and help you feel better through a long day.", "4 min read"],
+    ["https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?auto=format&fit=crop&w=700&q=85", "01 Sep 2026", "Getting back to sport safely", "Sports recovery", "A thoughtful return-to-play plan helps you rebuild strength and lower the chance of a repeat injury.", "7 min read"],
   ];
-  const book = (e) => { e.preventDefault(); const form = e.currentTarget; if (!form.checkValidity()) return form.reportValidity(); setNotice("Thanks! Your appointment request is saved locally. Our team will confirm availability."); form.reset(); document.querySelector("#appointment")?.scrollIntoView({ behavior: "smooth" }); };
+  const homeFaqs = [
+    ["Do I need a referral to book an appointment?", "Not always. Many people start with a direct appointment. If you have a referral or scan result, bring it along and we will take it into account."],
+    ["What happens in the first session?", "We start by listening. Your therapist will ask about your history and goals, explore how you move, and agree a simple first plan with you."],
+    ["Can I continue my exercises at home?", "Yes. You will receive clear home exercises and progress check-ins so you can keep moving between visits at a pace that suits you."],
+    ["How do I know which service to choose?", "Tell us what you would like help with. Our team will guide you towards the right first conversation, and adjust the plan as you progress."],
+  ];
+  const aboutFaqs = [
+    ["What makes PhysioMed different?", "We combine hands-on expertise with the time to really listen. Every plan is built around your goals and adapted as you progress, so your care always fits real life."],
+    ["Do I need a referral to get started?", "Not always. Many people book directly. If you already have a referral or scan results, bring them along and we will factor them into your plan."],
+    ["Will I see the same therapist each visit?", "Wherever possible, yes. Keeping one therapist across your care helps us understand your progress and build a trusting relationship."],
+    ["Can I ask questions between appointments?", "Of course. Our team is happy to answer questions and adjust your home programme as things change. Just get in touch and we will help."],
+  ];
+  const serviceFaqs = [
+    ["Which treatment is right for me?", "Start with the concern that matters most to you. Our team will guide you towards the right first conversation and tailor the plan as we learn more about your goals."],
+    ["How long does each session last?", "A standard appointment is around 45 minutes. Your therapist will explain what happens in each session and agree a pace that feels comfortable for you."],
+    ["How many sessions will I need?", "It depends on your goal and how your body responds. We review progress regularly, so the plan can grow or change with you rather than following a fixed schedule."],
+    ["Can I combine treatments?", "Yes. Many people benefit from a mix of hands-on therapy, guided exercise, and home programmes. Your therapist will recommend a sensible combination for you."],
+  ];
+  const testimonialAvatars = [
+    "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=120&h=120&q=85&crop=faces",
+    "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=120&h=120&q=85&crop=faces",
+    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&h=120&q=85&crop=faces",
+  ];
+  const conditions = [
+    ["Back & neck pain", HeartPulse, "#fff0f5"],
+    ["Knee & joint care", Activity, "#eef0ff"],
+    ["Sports injuries", Dumbbell, "#fff6e5"],
+    ["Post-surgery rehab", Stethoscope, "#edfaf7"],
+    ["Balance & mobility", TrendingUp, "#f4edff"],
+    ["Headache & posture", Clipboard, "#eaf7ff"],
+    ["Muscle weakness", Flame, "#fff1e8"],
+    ["Everyday movement", Check, "#f0fdf8"],
+  ];
+  const [statsSeen, setStatsSeen] = useState(false);
+  const [statProgress, setStatProgress] = useState(0);
+  const book = async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    if (!form.checkValidity()) return form.reportValidity();
+    if (currentUser?.user_metadata?.role !== "patient") {
+      setNotice(
+        currentUser
+          ? "Please use a patient account to request an appointment."
+          : "Please log in with your patient account before requesting an appointment.",
+      );
+      return;
+    }
+
+    const fields = new FormData(form);
+    const { error } = await supabase.from("appointments").insert({
+      patient: fields.get("name"),
+      email: fields.get("email"),
+      phone: fields.get("phone"),
+      doctor: fields.get("doctor"),
+      service: fields.get("service"),
+      date: fields.get("date"),
+      time: fields.get("time"),
+      notes: fields.get("message"),
+      status: "pending",
+      type: "appointment",
+    });
+    if (error) {
+      setNotice(`Unable to save appointment: ${error.message}`);
+      return;
+    }
+
+    setNotice("Your appointment request has been sent to the care team.");
+    form.reset();
+    document.querySelector("#appointment")?.scrollIntoView({ behavior: "smooth" });
+  };
   const goToBooking = () => navigate("/contact");
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [page]);
+  useEffect(() => {
+    const nodes = document.querySelectorAll(".landing-v2 .reveal");
+    if (!("IntersectionObserver" in window)) {
+      nodes.forEach((node) => node.classList.add("visible"));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12 },
+    );
+    nodes.forEach((node) => observer.observe(node));
+    const fallback = setTimeout(() => {
+      nodes.forEach((node) => node.classList.add("visible"));
+    }, 1500);
+    return () => {
+      clearTimeout(fallback);
+      observer.disconnect();
+    };
+  }, [page]);
+  useEffect(() => {
+    if (page !== "home") return;
+    const bar = document.querySelector(".trustbar");
+    if (!bar) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setStatsSeen(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.25 },
+    );
+    observer.observe(bar);
+    const fallback = setTimeout(() => setStatsSeen(true), 1500);
+    return () => {
+      clearTimeout(fallback);
+      observer.disconnect();
+    };
+  }, [page]);
+  useEffect(() => {
+    if (!statsSeen) return;
+    let value = 0;
+    const timer = setInterval(() => {
+      value = Math.min(value + 5, 100);
+      setStatProgress(value);
+      if (value === 100) clearInterval(timer);
+    }, 18);
+    return () => clearInterval(timer);
+  }, [statsSeen]);
   return (
     <div className="landing landing-v2">
       <header className="landnav">
@@ -686,13 +805,15 @@ function LandingV2({ page = "home" }) {
           <NavLink to="/gallery" onClick={() => setMenuOpen(false)}>Gallery</NavLink>
           <NavLink to="/blog" onClick={() => setMenuOpen(false)}>Blog</NavLink>
           <NavLink to="/contact" onClick={() => setMenuOpen(false)}>Contact</NavLink>
-          <NavLink className="auth-nav" to="/login" onClick={() => setMenuOpen(false)}>Log in / Sign up</NavLink>
+          <NavLink className="auth-nav" to="/login" onClick={() => setMenuOpen(false)}>Patient login</NavLink>
+          <NavLink className="auth-nav" to="/admin-login" onClick={() => setMenuOpen(false)}>Admin login</NavLink>
           <button className="primary" onClick={goToBooking}>Book appointment</button>
         </nav>
       </header>
-      {page === "home" && <><section className="landhero" id="home">
+      {page === "home" && <><div className="topbar"><span>Thoughtful care, close to home</span><a href="tel:+18005550188"><Phone size={13} /> +1 800 555 0188</a></div>
+      <section className="landhero" id="home">
         <div className="hero-copy">
-          <span className="eyebrow">YOUR HEALTH IS OUR PRIORITY</span>
+          <span className="eyebrow"><i className="eyebrow-dot" /> YOUR HEALTH IS OUR PRIORITY</span>
           <h1>We take care of <em>your healthy life.</em></h1>
           <p>Experience thoughtful physiotherapy and personalised rehabilitation that helps you move freely, live fully, and feel like yourself again.</p>
           <div className="hero-actions"><button className="primary" onClick={goToBooking}>Book appointment <ChevronRight size={16} /></button><NavLink className="landlink" to="/services">Our services</NavLink></div>
@@ -700,13 +821,33 @@ function LandingV2({ page = "home" }) {
         </div>
         <div className="heroart">
           <div className="hero-orb" />
+          <div className="hero-glow" />
+          <div className="hero-badge"><span /> Accepting new patients</div>
           <img className="hero-doctor" src={doctors[0][2]} alt="Female physiotherapist in a medical coat" />
           <div className="floatcard appointment-card"><i><Calendar size={18} /></i><div><b>Book an appointment</b><small>Choose a time that works for you</small></div></div>
-          <div className="floatcard care-card"><Check size={18} /><div><b>Care that feels personal</b><small>Here with you at every step</small></div></div>
+          <div className="floatcard care-card"><i><Check size={18} /></i><div><b>Care that feels personal</b><small>Here with you at every step</small></div></div>
+          <div className="floatcard progress-card"><div className="progress-top"><span>Mobility this month</span><b>+32%</b></div><div className="progress-bars">{[38, 52, 45, 70, 62, 84, 92].map((height, index) => <span key={index} style={{ height: `${height}%` }} />)}</div></div>
         </div>
       </section>
-      <section className="trustbar"><div><b>24/7</b><span>Care support</span></div><div><b>10k+</b><span>Happy patients</span></div><div><b>30+</b><span>Expert therapists</span></div><div><b>98%</b><span>Patient satisfaction</span></div></section>
+      <section className="trustbar">
+        {[
+          [24, "/7", "Care support"],
+          [10, "k+", "Happy patients"],
+          [30, "+", "Expert therapists"],
+          [98, "%", "Patient satisfaction"],
+        ].map(([target, suffix, label]) => <div key={label}><b>{Math.round((target * statProgress) / 100)}{suffix}</b><span>{label}</span></div>)}
+      </section>
       <section className="feature-section"><p className="eyebrow">COMPLETE CARE FOR BETTER MOVEMENT</p><h2>Everything you need for a stronger recovery.</h2><div className="featuregrid"><article><Dumbbell /><h3>Targeted therapy</h3><p>Personalised treatment plans built around your body, goals, and daily life.</p></article><article><TrendingUp /><h3>Progress you can see</h3><p>Follow your progress clearly and celebrate every important step forward.</p></article><article><HeartPulse /><h3>Compassionate specialists</h3><p>Feel heard and supported by a team that puts your comfort first.</p></article></div></section>
+      <section className="conditions-section">
+        <div className="conditions-head">
+          <span className="eyebrow reveal">WHAT WE HELP WITH</span>
+          <h2 className="reveal">Real care for the things that slow you down.</h2>
+          <p className="reveal">From everyday aches to returning to sport, we shape a plan around where you are today.</p>
+        </div>
+        <div className="conditions-grid">
+          {conditions.map(([title, Icon, color]) => <article key={title} className="reveal"><i style={{ background: color }}><Icon /></i><h3>{title}</h3><ArrowRight size={14} /></article>)}
+        </div>
+      </section>
       <section className="home-services">
         <div className="home-section-heading">
           <div><span className="eyebrow">CARE THAT FITS YOUR NEEDS</span><h2>Support for every stage of recovery.</h2><p>Start with the kind of care you need today. We will help you shape the next step.</p></div>
@@ -727,22 +868,79 @@ function LandingV2({ page = "home" }) {
           <article><b>03</b><TrendingUp /><h3>Make progress together</h3><p>Review your progress and adapt the plan as your confidence grows.</p></article>
         </div>
       </section>
-      <section className="home-quote">
-        <Quote /><p>“{testimonials[testimonial][0]}”</p><strong>{testimonials[testimonial][1]}</strong>
-        <span>{testimonials[testimonial][2]}</span>
-        <div className="slider-controls">
-          <button onClick={() => setTestimonial((testimonial + testimonials.length - 1) % testimonials.length)} aria-label="Previous patient story">←</button>
-          <button onClick={() => setTestimonial((testimonial + 1) % testimonials.length)} aria-label="Next patient story">→</button>
+      <section className="why-section">
+        <div className="why-grid">
+          <div className="why-media reveal">
+            <img src="https://images.unsplash.com/photo-1512290923902-8a9f81dc236c?auto=format&fit=crop&w=900&q=85" alt="Physiotherapist guiding a patient through an exercise" />
+            <div className="why-media-card"><i><HeartPulse /></i><div><b>Personal plans</b><small>Built around your goals</small></div></div>
+            <span className="why-years">12+<small>years of care</small></span>
+          </div>
+          <div className="why-copy reveal">
+            <span className="eyebrow">WHY PATIENTS CHOOSE US</span>
+            <h2>Care that feels personal, progress you can feel.</h2>
+            <p>We combine hands-on expertise with clear guidance you can use every day. No jargon, no rushing—just a plan that fits your life and a team that checks in as you grow stronger.</p>
+            <div className="why-points">
+              <div className="why-point"><i><Check /></i><div><b>Time to really listen</b><small>We start with your story and your goals.</small></div></div>
+              <div className="why-point"><i><Check /></i><div><b>Plans that fit real life</b><small>Simple steps you can follow at home.</small></div></div>
+              <div className="why-point"><i><Check /></i><div><b>Progress you can see</b><small>Regular reviews that keep you moving forward.</small></div></div>
+            </div>
+            <NavLink className="landlink" to="/about">More about our approach <ArrowRight size={14} /></NavLink>
+          </div>
+        </div>
+      </section>
+      <section className="doctors-section home-doctors">
+        <p className="eyebrow reveal">THE PEOPLE BEHIND YOUR CARE</p><h2 className="reveal">Meet our specialists.</h2>
+        <p className="section-lead reveal">Experienced, approachable therapists who take the time to understand what matters to you.</p>
+        <div className="doctor-grid">
+          {doctors.slice(0, 3).map((doctor) => <article key={doctor[0]} className="reveal">
+            <img src={doctor[2]} alt={doctor[0]} />
+            <div><span>{doctor[1]}</span><h3>{doctor[0]}</h3>
+              <small className="doctor-experience">{doctor[3]} · {doctor[4]}</small>
+              <p>{doctor[5]}</p>
+              <button onClick={goToBooking}>Book with {doctor[0].split(" ")[1]} <ArrowRight size={15} /></button>
+            </div>
+          </article>)}
+        </div>
+        <NavLink className="section-link" to="/doctors">See all specialists <ArrowRight size={15} /></NavLink>
+      </section>
+      <section className="gallery-section home-gallery">
+        <p className="eyebrow reveal">A LOOK INSIDE PHYSIOMED</p><h2 className="reveal">A calm space to get better.</h2>
+        <p className="section-lead reveal">Friendly faces, comfortable spaces, and movement at your own pace.</p>
+        <div className="gallery-grid">
+          {gallery.slice(0, 4).map((image, index) => <button className="gallery-item reveal" key={image} onClick={() => setLightbox(image)} aria-label={`Open gallery image: ${galleryNotes[index][0]}`}>
+            <img src={image} alt={galleryNotes[index][0]} />
+            <span><strong>{galleryNotes[index][0]}</strong><small>{galleryNotes[index][1]}</small></span>
+          </button>)}
+        </div>
+        <NavLink className="section-link" to="/gallery">Explore the gallery <ArrowRight size={15} /></NavLink>
+      </section>
+      <section className="stories-section">
+        <div className="stories-head reveal"><span className="eyebrow">STORIES FROM OUR PATIENTS</span><h2>Progress feels better when it is shared.</h2></div>
+        <div className="story-cards">
+          {testimonials.map(([text, name, tag], index) => <button key={name} className={`story-card reveal ${index === testimonial ? "active" : ""}`} onClick={() => setTestimonial(index)}>
+            <div className="story-stars">{[1, 2, 3, 4, 5].map((x) => <Star key={x} fill="currentColor" />)}</div>
+            <Quote />
+            <p>“{text}”</p>
+            <div className="story-person"><img src={testimonialAvatars[index]} alt={name} /><span><b>{name}</b><small>{tag}</small></span></div>
+          </button>)}
+        </div>
+      </section>
+      <section className="contact-faq home-faq">
+        <p className="eyebrow reveal">GOOD TO KNOW</p><h2 className="reveal">Questions, answered.</h2>
+        <div>
+          {homeFaqs.map(([question, answer]) => <details key={question} className="reveal"><summary>{question}</summary><p>{answer}</p></details>)}
         </div>
       </section>
       <section className="home-cta">
-        <div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Let’s find a plan that works for you.</h2><p>Our friendly team is here to answer questions and help you choose a first appointment.</p></div>
-        <button className="primary" onClick={goToBooking}>Talk to our team <ArrowRight size={16} /></button>
+        <div className="cta-card reveal">
+          <div><span className="eyebrow">READY WHEN YOU ARE</span><h2>Let’s find a plan that works for you.</h2><p>Our friendly team is here to answer questions and help you choose a first appointment.</p></div>
+          <div className="cta-actions"><button className="primary" onClick={goToBooking}>Talk to our team <ArrowRight size={16} /></button><a href="tel:+18005550188" className="cta-phone"><Phone size={15} /> +1 800 555 0188</a></div>
+        </div>
       </section>
       </>}
       {page === "about" && (
         <>
-          <section className="page-intro about-intro">
+          <section className="page-intro about-intro hero-image hero-about">
             <span className="eyebrow">A LITTLE ABOUT US</span>
             <h1>Care that sees the person, not just the injury.</h1>
             <p>
@@ -757,10 +955,16 @@ function LandingV2({ page = "home" }) {
             </div>
           </section>
           <section className="consult about-story">
-            <img
-              src="https://images.unsplash.com/photo-1579684453423-f84349ef60b0?auto=format&fit=crop&w=1000&q=85"
-              alt="Physiotherapist listening to a patient during a consultation"
-            />
+            <div className="care-story-media">
+              <img
+                src="https://images.unsplash.com/photo-1579684453423-f84349ef60b0?auto=format&fit=crop&w=1000&q=85"
+                alt="Physiotherapist listening to a patient during a consultation"
+              />
+              <div className="care-story-note">
+                <i><HeartPulse /></i>
+                <span><strong>Care, together</strong><small>One step at a time</small></span>
+              </div>
+            </div>
             <div>
               <span className="eyebrow">OUR APPROACH</span>
               <h2>Recovery works better when it feels like a partnership.</h2>
@@ -786,11 +990,68 @@ function LandingV2({ page = "home" }) {
               <article><b>03</b><TrendingUp /><h3>Progress together</h3><p>We celebrate the small wins and keep adjusting as your confidence grows.</p></article>
             </div>
           </section>
+          <section className="about-stats" aria-label="PhysioMed in numbers">
+            <article className="reveal"><i><Home /></i><div><strong>12+</strong><span>Years of care</span></div></article>
+            <article className="reveal"><i><HeartPulse /></i><div><strong>10k+</strong><span>People supported</span></div></article>
+            <article className="reveal"><i><Stethoscope /></i><div><strong>30+</strong><span>Expert therapists</span></div></article>
+            <article className="reveal"><i><Star /></i><div><strong>98%</strong><span>Would recommend us</span></div></article>
+          </section>
+          <section className="about-journey">
+            <p className="eyebrow reveal">OUR JOURNEY</p>
+            <h2 className="reveal">A story built around getting people moving.</h2>
+            <p className="section-lead reveal">What began as one clinic and a simple idea has grown into a team dedicated to personal, practical care.</p>
+            <div className="journey-line">
+              <article className="reveal"><span className="journey-dot"><Home /></span><time>2012</time><h3>We opened our doors</h3><p>One clinic, a small team, and a belief that care should start with listening.</p></article>
+              <article className="reveal"><span className="journey-dot"><Users /></span><time>2016</time><h3>The team grew</h3><p>Specialists in movement, sport, and rehabilitation joined to widen our support.</p></article>
+              <article className="reveal"><span className="journey-dot"><HeartPulse /></span><time>2020</time><h3>New spaces for care</h3><p>We expanded our clinic so more people could recover in a calm, comfortable setting.</p></article>
+              <article className="reveal"><span className="journey-dot"><TrendingUp /></span><time>Today</time><h3>10,000+ stories</h3><p>We keep learning and improving, one personal recovery plan at a time.</p></article>
+            </div>
+          </section>
+          <section className="doctors-section about-team" id="about-team">
+            <p className="eyebrow reveal">THE PEOPLE BEHIND THE CARE</p>
+            <h2 className="reveal">Meet a few of our specialists.</h2>
+            <p className="section-lead reveal">Experienced, approachable therapists who take the time to understand what matters to you.</p>
+            <div className="doctor-grid">
+              {doctors.slice(0, 3).map((doctor) => <article key={doctor[0]} className="reveal">
+                <img src={doctor[2]} alt={doctor[0]} />
+                <div><span>{doctor[1]}</span><h3>{doctor[0]}</h3>
+                  <small className="doctor-experience">{doctor[3]} · {doctor[4]}</small>
+                  <p>{doctor[5]}</p>
+                  <button onClick={goToBooking}>Book with {doctor[0].split(" ")[1]} <ArrowRight size={15} /></button>
+                </div>
+              </article>)}
+            </div>
+            <NavLink className="section-link" to="/doctors">See the whole team <ArrowRight size={15} /></NavLink>
+          </section>
+          <section className="about-testimonials">
+            <p className="eyebrow reveal">IN THEIR OWN WORDS</p>
+            <h2 className="reveal">Stories from people we&apos;ve helped.</h2>
+            <p className="section-lead reveal">Every recovery is different. Here is what a few of our patients shared about their care.</p>
+            <div className="testimonial-grid">
+              {testimonials.map(([quote, name, treatment]) => <article key={name} className="reveal">
+                <Quote />
+                <div className="stars">{[1, 2, 3, 4, 5].map((x) => <Star key={x} fill="currentColor" />)}</div>
+                <p>“{quote}”</p>
+                <div className="testimonial-person"><strong>{name}</strong><small>{treatment}</small></div>
+              </article>)}
+            </div>
+          </section>
+          <section className="about-faq">
+            <p className="eyebrow reveal">GOOD TO KNOW</p>
+            <h2 className="reveal">Questions people ask us.</h2>
+            <div>
+              {aboutFaqs.map(([question, answer]) => <details key={question} className="reveal"><summary>{question}</summary><p>{answer}</p></details>)}
+            </div>
+          </section>
+          <section className="emergency about-emergency">
+            <div><Phone /><div><span>READY WHEN YOU ARE</span><h2>We&apos;d love to help you take the next step.</h2><p>Talk to our friendly team about your goals and find an appointment that fits your schedule.</p></div></div>
+            <button className="primary" onClick={goToBooking}>Book an appointment <ArrowRight size={16} /></button>
+          </section>
         </>
       )}
       {page === "services" && (
         <>
-          <section className="page-intro services-intro">
+          <section className="page-intro services-intro hero-image hero-services">
             <span className="eyebrow">PERSONALISED PHYSIOTHERAPY</span>
             <h1>Find the right support for your next step.</h1>
             <p>
@@ -801,7 +1062,7 @@ function LandingV2({ page = "home" }) {
               Talk to our team <ArrowRight size={16} />
             </button>
           </section>
-          <section className="service-showcase">
+          <section className="service-showcase care-service-showcase">
             <div className="service-intro">
               <span className="eyebrow">OUR TREATMENTS</span>
               <h2>Specialist care for every way you move.</h2>
@@ -813,18 +1074,37 @@ function LandingV2({ page = "home" }) {
                 Find your treatment <ArrowRight size={16} />
               </button>
             </div>
-            <div className="service-grid">
-              {services.map(([title, text, Icon, color], index) => (
-                <article
-                  style={{ "--service-color": color, "--delay": `${index * 80}ms` }}
-                  key={title}
+            <div className="services-list">
+            <div className="service-filters" aria-label="Filter treatments by goal">
+              {serviceFilters.map((filter) => (
+                <button
+                  type="button"
+                  className={serviceFilter === filter ? "active" : ""}
+                  aria-pressed={serviceFilter === filter}
+                  key={filter}
+                  onClick={() => setServiceFilter(filter)}
                 >
-                  <i><Icon /></i>
-                  <h3>{title}</h3>
-                  <p>{text}</p>
-                  <button onClick={goToBooking}>Explore service <ArrowRight size={15} /></button>
-                </article>
+                  {filter}
+                </button>
               ))}
+            </div>
+            <div className="service-grid">
+              {visibleServices.map(({ service, index, category }) => {
+                const [title, text, Icon, color] = service;
+                return (
+                  <article
+                    style={{ "--service-color": color, "--delay": `${index * 80}ms` }}
+                    key={title}
+                  >
+                    <i><Icon /></i>
+                    <span className="service-tag">{category}</span>
+                    <h3>{title}</h3>
+                    <p>{text}</p>
+                    <button onClick={goToBooking}>Explore service <ArrowRight size={15} /></button>
+                  </article>
+                );
+              })}
+            </div>
             </div>
           </section>
           <section className="steps-section service-steps">
@@ -836,7 +1116,37 @@ function LandingV2({ page = "home" }) {
               <article><b>03</b><TrendingUp /><h3>Move forward with support</h3><p>Build confidence with a plan that grows with your recovery.</p></article>
             </div>
           </section>
-          <section className="emergency">
+          <section className="conditions-section services-conditions">
+            <div className="conditions-head">
+              <span className="eyebrow reveal">WHAT WE HELP WITH</span>
+              <h2 className="reveal">Care for the everyday things that hold you back.</h2>
+              <p className="reveal">From persistent aches to returning to the activities you love, we build a plan around where you are today.</p>
+            </div>
+            <div className="conditions-grid">
+              {conditions.map(([title, Icon, color]) => <article key={title} className="reveal"><i style={{ background: color }}><Icon /></i><h3>{title}</h3><ArrowRight size={14} /></article>)}
+            </div>
+          </section>
+          <section className="about-testimonials services-stories">
+            <p className="eyebrow reveal">PATIENT STORIES</p>
+            <h2 className="reveal">Progress that feels real.</h2>
+            <p className="section-lead reveal">The outcomes that matter most are the ones that make everyday life feel easier.</p>
+            <div className="testimonial-grid">
+              {testimonials.slice(0, 3).map(([quote, name, treatment]) => <article key={name} className="reveal">
+                <Quote />
+                <div className="stars">{[1, 2, 3, 4, 5].map((x) => <Star key={x} fill="currentColor" />)}</div>
+                <p>“{quote}”</p>
+                <div className="testimonial-person"><strong>{name}</strong><small>{treatment}</small></div>
+              </article>)}
+            </div>
+          </section>
+          <section className="about-faq services-faq">
+            <p className="eyebrow reveal">TREATMENT QUESTIONS</p>
+            <h2 className="reveal">Good to know before you begin.</h2>
+            <div>
+              {serviceFaqs.map(([question, answer]) => <details key={question} className="reveal"><summary>{question}</summary><p>{answer}</p></details>)}
+            </div>
+          </section>
+          <section className="emergency services-emergency">
             <div><Phone /><div><span>NOT SURE WHERE TO START?</span><h2>We’ll help you find the right care.</h2><p>Talk to our friendly team about your goals and available appointments.</p></div></div>
             <button className="primary" onClick={goToBooking}>Book a consultation <ArrowRight size={16} /></button>
           </section>
@@ -844,17 +1154,30 @@ function LandingV2({ page = "home" }) {
       )}
       {page === "doctors" && (
         <>
-          <section className="page-intro directory-intro">
+          <section className="page-intro directory-intro hero-image hero-doctors">
             <span className="eyebrow">MEET YOUR CARE TEAM</span>
             <h1>Experienced specialists. A genuinely personal approach.</h1>
             <p>Get to know the people who will listen to your goals, explain your options, and support your progress at every visit.</p>
             <div className="intro-proof"><span><strong>30+</strong> experienced therapists</span><span><strong>1:1</strong> personalised sessions</span><span><strong>Here</strong> for your next step</span></div>
           </section>
-          <section className="doctors-section" id="doctors">
+          <section className="doctors-section care-doctors-section" id="doctors">
             <p className="eyebrow">OUR CLINICAL TEAM</p><h2>Find a specialist who understands your goals.</h2>
             <p className="section-lead">Our therapists work across movement, sports recovery, and rehabilitation. Your first appointment is a conversation about you.</p>
+            <div className="doctor-filters" aria-label="Filter doctors by specialty">
+              {doctorFilters.map((filter) => (
+                <button
+                  type="button"
+                  className={doctorFilter === filter ? "active" : ""}
+                  aria-pressed={doctorFilter === filter}
+                  key={filter}
+                  onClick={() => setDoctorFilter(filter)}
+                >
+                  {filter}
+                </button>
+              ))}
+            </div>
             <div className="doctor-grid">
-              {doctors.map((doctor) => <article key={doctor[0]}>
+              {visibleDoctors.map((doctor) => <article key={doctor[0]}>
                 <img src={doctor[2]} alt={doctor[0]} />
                 <div><span>{doctor[1]}</span><h3>{doctor[0]}</h3>
                   <small className="doctor-experience">{doctor[3]} · {doctor[4]}</small>
@@ -877,7 +1200,7 @@ function LandingV2({ page = "home" }) {
       )}
       {page === "gallery" && (
         <>
-          <section className="page-intro directory-intro">
+          <section className="page-intro directory-intro hero-image hero-gallery">
             <span className="eyebrow">WELCOME TO PHYSIOMED</span>
             <h1>A closer look at a calmer kind of care.</h1>
             <p>Explore the people and spaces that make up your PhysioMed experience—from your first welcome to the work you do together.</p>
@@ -898,7 +1221,7 @@ function LandingV2({ page = "home" }) {
       )}
       {page === "blog" && (
         <>
-          <section className="page-intro directory-intro">
+          <section className="page-intro directory-intro hero-image hero-blog">
             <span className="eyebrow">THE PHYSIOMED JOURNAL</span>
             <h1>Practical ideas for moving well and feeling confident.</h1>
             <p>Clear, approachable notes from our care team about recovery, everyday movement, and what to expect from physiotherapy.</p>
@@ -945,10 +1268,10 @@ function LandingV2({ page = "home" }) {
               <label>Full name<input required name="name" placeholder="Your full name" /></label>
               <label>Email address<input required type="email" name="email" placeholder="you@email.com" /></label>
               <label>Phone number<input required type="tel" name="phone" placeholder="(000) 000-0000" /></label>
-              <label>Choose doctor<select required defaultValue=""><option value="" disabled>Select a doctor</option>{doctors.map((d) => <option key={d[0]}>{d[0]}</option>)}</select></label>
-              <label>Service<select required defaultValue=""><option value="" disabled>Select a service</option>{services.map(([title]) => <option key={title}>{title}</option>)}</select></label>
+              <label>Choose doctor<select required name="doctor" defaultValue=""><option value="" disabled>Select a doctor</option>{doctors.map((d) => <option key={d[0]}>{d[0]}</option>)}</select></label>
+              <label>Service<select required name="service" defaultValue=""><option value="" disabled>Select a service</option>{services.map(([title]) => <option key={title}>{title}</option>)}</select></label>
               <label>Appointment date<input required type="date" name="date" /></label>
-              <label>Preferred time<select required defaultValue=""><option value="" disabled>Select a time</option><option>09:00 AM</option><option>11:00 AM</option><option>02:00 PM</option><option>04:00 PM</option></select></label>
+              <label>Preferred time<select required name="time" defaultValue=""><option value="" disabled>Select a time</option><option>09:00 AM</option><option>11:00 AM</option><option>02:00 PM</option><option>04:00 PM</option></select></label>
               <label className="form-message">Message<textarea name="message" placeholder="What would you like help with?" /></label>
               <button className="primary">Request appointment <ArrowRight size={16} /></button>
               {notice && <p className="form-notice" role="status">{notice}</p>}
@@ -965,7 +1288,59 @@ function LandingV2({ page = "home" }) {
           </section>
         </>
       )}
-      <footer id="contact"><div className="footer-brand"><NavLink to="/" className="brand"><i><Activity /></i>Physio<span>Med</span></NavLink><p>Thoughtful physiotherapy and rehabilitation for every stage of your recovery.</p><div className="socials"><a href="https://facebook.com" aria-label="Facebook">f</a><a href="https://instagram.com" aria-label="Instagram">◎</a><a href="https://linkedin.com" aria-label="LinkedIn">in</a></div></div><div><h3>Quick links</h3><NavLink to="/about">About us</NavLink><NavLink to="/services">Our services</NavLink><NavLink to="/doctors">Our doctors</NavLink><NavLink to="/blog">News & articles</NavLink></div><div><h3>Services</h3><NavLink to="/services">Physiotherapy</NavLink><NavLink to="/services">Sports injury</NavLink><NavLink to="/services">Pain management</NavLink><NavLink to="/services">Rehabilitation</NavLink></div><div><h3>Opening hours</h3><p>Mon–Fri: 8:00 AM – 7:00 PM</p><p>Saturday: 9:00 AM – 4:00 PM</p><p>Sunday: Closed</p></div><small className="copyright">© 2026 Physio Med. Frontend demonstration only.</small></footer>
+      <footer id="contact">
+        <div className="footer-grid">
+          <div className="footer-brand">
+            <NavLink to="/" className="brand"><i><Activity /></i>Physio<span>Med</span></NavLink>
+            <p>Thoughtful physiotherapy and rehabilitation for every stage of your recovery — helping you move freely and live fully.</p>
+            <div className="footer-socials">
+              <a href="https://facebook.com" aria-label="Facebook">f</a>
+              <a href="https://instagram.com" aria-label="Instagram">◎</a>
+              <a href="https://linkedin.com" aria-label="LinkedIn">in</a>
+            </div>
+          </div>
+          <div>
+            <h3>Quick links</h3>
+            <NavLink to="/about">About us</NavLink>
+            <NavLink to="/services">Our services</NavLink>
+            <NavLink to="/doctors">Our doctors</NavLink>
+            <NavLink to="/gallery">Gallery</NavLink>
+            <NavLink to="/blog">News & articles</NavLink>
+          </div>
+          <div>
+            <h3>Services</h3>
+            <NavLink to="/services">Physiotherapy</NavLink>
+            <NavLink to="/services">Sports recovery</NavLink>
+            <NavLink to="/services">Pain management</NavLink>
+            <NavLink to="/services">Rehabilitation</NavLink>
+          </div>
+          <div className="footer-contact">
+            <h3>Contact us</h3>
+            <div><Phone /><span>+1 800 555 0188</span></div>
+            <div><Mail /><span>hello@physiomed.example</span></div>
+            <div><MapPin /><span>24 Wellness Avenue, New York</span></div>
+            <div><Clock /><span>Mon–Fri 8 AM – 7 PM · Sat 9 AM – 4 PM</span></div>
+          </div>
+          <div className="footer-newsletter">
+            <h3>Stay in touch</h3>
+            <p>Get gentle recovery tips and clinic updates straight to your inbox.</p>
+            <form onSubmit={(e) => { e.preventDefault(); }}>
+              <input type="email" placeholder="you@email.com" required />
+              <button type="submit">Subscribe <Send size={14} /></button>
+            </form>
+          </div>
+        </div>
+        <hr className="footer-divider" />
+        <div className="footer-bottom">
+          <span className="copyright">© 2026 Physio Med. Frontend demonstration only.</span>
+          <div className="footer-socials">
+            <a href="https://facebook.com" aria-label="Facebook">f</a>
+            <a href="https://instagram.com" aria-label="Instagram">◎</a>
+            <a href="https://linkedin.com" aria-label="LinkedIn">in</a>
+          </div>
+          <button className="footer-backtop" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Back to top"><ArrowUp size={16} /></button>
+        </div>
+      </footer>
       {lightbox && <div className="lightbox" role="dialog" aria-modal="true" onClick={() => setLightbox(null)}><button aria-label="Close image" onClick={() => setLightbox(null)}><X /></button><img src={lightbox} alt="Expanded clinic gallery" onClick={(e) => e.stopPropagation()} /></div>}
     </div>
   );
@@ -974,6 +1349,7 @@ function Auth({ setLoggedIn, setUser, setDataOwner }) {
   const nav = useNavigate();
   const location = useLocation();
   const mode = location.pathname === "/register" ? "register" : "login";
+  const isAdminLogin = location.pathname === "/admin-login";
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
   const notice = location.state?.registered
@@ -997,10 +1373,26 @@ function Auth({ setLoggedIn, setUser, setDataOwner }) {
               password: form.password,
             });
       if (result.error) throw new Error(result.error.message);
+      const user = result.data.user;
+      const userRole = user?.user_metadata?.role;
+      const expectedRole = isAdminLogin ? "admin" : "patient";
+      if (mode === "login" && userRole !== expectedRole) {
+        await supabase.auth.signOut();
+        throw new Error(
+          isAdminLogin
+            ? "This account is not marked as an administrator. Correct its role from an administrator account, then try again."
+            : "This account is not marked as a patient. Use the matching portal for its role.",
+        );
+      }
       setDataOwner(null);
-      setUser(result.data.user);
+      setUser(user);
       setLoggedIn(true);
-      nav("/dashboard");
+      nav(
+        userRole === "admin"
+          ? "/admin-dashboard"
+          : "/dashboard",
+        { replace: true },
+      );
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -1037,14 +1429,30 @@ function Auth({ setLoggedIn, setUser, setDataOwner }) {
           </div>
         </div>
         <section className="auth-card">
-          <span className="eyebrow">WELCOME TO PHYSIOMED</span>
-          <h2>{mode === "register" ? "Create your account" : "Welcome back"}</h2>
+          <span className="eyebrow">
+            {isAdminLogin ? "ADMINISTRATOR ACCESS" : "WELCOME TO PHYSIOMED"}
+          </span>
+          <h2>
+            {mode === "register"
+              ? "Create your account"
+              : isAdminLogin
+                ? "Admin login"
+                : "Patient login"}
+          </h2>
           <p>
             {mode === "register"
               ? "Start your recovery journey in just a few steps."
-              : "Log in to pick up right where you left off."}
+              : isAdminLogin
+                ? "Sign in with your administrator account to manage the platform."
+                : "Log in to pick up right where you left off."}
           </p>
           {notice && <p className="authnotice" role="status">{notice}</p>}
+          {mode === "register" && (
+            <p className="authnotice" role="note">
+              This form creates patient accounts. Admin accounts must be
+              provisioned by your system administrator.
+            </p>
+          )}
           <form onSubmit={submit}>
             {mode === "register" && (
               <label>
@@ -1074,7 +1482,7 @@ function Auth({ setLoggedIn, setUser, setDataOwner }) {
               <input
                 type="password"
                 autoComplete={mode === "register" ? "new-password" : "current-password"}
-                minLength={mode === "register" ? 6 : undefined}
+                minLength={mode === "register" ? 8 : undefined}
                 required
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
@@ -1083,7 +1491,11 @@ function Auth({ setLoggedIn, setUser, setDataOwner }) {
             </label>
             {error && <p className="autherror" role="alert">{error}</p>}
             <button type="submit" className="primary full">
-              {mode === "register" ? "Create my account" : "Log in to my account"}
+              {mode === "register"
+                ? "Create my account"
+                : isAdminLogin
+                  ? "Sign in as administrator"
+                  : "Log in to my account"}
               <ArrowRight size={16} />
             </button>
           </form>
@@ -1093,13 +1505,42 @@ function Auth({ setLoggedIn, setUser, setDataOwner }) {
               {mode === "register" ? "Log in" : "Create an account"}
             </NavLink>
           </p>
+          {mode === "login" && (
+            <p className="auth-switch">
+              {isAdminLogin ? "Patient?" : "Administrator?"}{" "}
+              <NavLink to={isAdminLogin ? "/login" : "/admin-login"}>
+                {isAdminLogin ? "Patient login" : "Admin login"}
+              </NavLink>
+            </p>
+          )}
+          {isAdminLogin && (
+            <p className="auth-switch">
+              Setting up the first administrator?{" "}
+              <NavLink to="/admin-setup">Create the first admin account</NavLink>
+            </p>
+          )}
           <div className="auth-secure"><Check size={14} /> Your recovery journey stays personal and secure.</div>
         </section>
       </main>
     </div>
   );
 }
-const Page = ({ children }) => <div className="page">{children}</div>;
+const Page = ({ children }) => (
+  <div className="page">
+    {children}
+    <aside className="care-strip" aria-label="Recovery support">
+      <div className="care-strip-icon"><HeartPulse size={19} /></div>
+      <div>
+        <strong>Your recovery, one step at a time</strong>
+        <p>Move within the plan set by your therapist. Stop and seek clinical advice if a movement causes sharp or unusual pain.</p>
+      </div>
+      <div className="care-strip-links">
+        <span><Check size={14} /> Private activity log</span>
+        <span><CircleHelp size={14} /> Help is always nearby</span>
+      </div>
+    </aside>
+  </div>
+);
 function Stat({ icon, label, value, sub, c }) {
   return (
     <div className="stat">
@@ -1146,7 +1587,7 @@ function Row({ x, toggle }) {
     </div>
   );
 }
-function Overview({ ex, toggle, notify, currentUser }) {
+function Overview({ ex, appointments, toggle, notify, currentUser }) {
   let done = ex.filter((x) => x.done).length;
   const completion = ex.length ? Math.round((done / ex.length) * 100) : 0;
   return (
@@ -1230,6 +1671,23 @@ function Overview({ ex, toggle, notify, currentUser }) {
           <small>{ex.length ? `${ex.length - done} exercises remaining` : "No weekly goal is set yet"}</small>
         </section>
       </div>
+      <section className="card charts">
+        <Title title="Your appointments" sub={`${appointments.length} appointment${appointments.length === 1 ? "" : "s"}`} />
+        {appointments.length ? appointments.map((appointment) => (
+          <div className="row" key={appointment.id}>
+            <i className="art teal"><Calendar size={18} /></i>
+            <div>
+              <b>{appointment.service || appointment.type || "Appointment"}</b>
+              <small>
+                {appointment.date ? new Date(`${appointment.date}T00:00:00`).toLocaleDateString() : "Date pending"}
+                {appointment.time ? ` · ${appointment.time}` : ""}
+                {appointment.doctor ? ` · ${appointment.doctor}` : ""}
+              </small>
+            </div>
+            <span>{appointment.status || "pending"}</span>
+          </div>
+        )) : <p>No appointments have been requested for your account.</p>}
+      </section>
       <div className="twocol charts">
         <section className="card">
           <Title
@@ -1773,6 +2231,37 @@ function Reports({ ex, journal, notify, currentUser }) {
         <button className="secondary" onClick={() => print()}>
           Print report
         </button>
+      </section>
+    </Page>
+  );
+}
+function Support() {
+  const [open, setOpen] = useState(0);
+  const questions = [
+    ["How do I complete an exercise?", "Open My exercises, select an exercise and use Start. You can mark it complete after following the instructions."],
+    ["What should I do if pain increases?", "Pause the activity and record what you felt in the pain journal. Contact your therapist for personalised guidance if the pain is sharp, new or concerning."],
+    ["Can I change my reminder time?", "Yes. Open Settings to choose your preferred reminder time and notification preferences."],
+  ];
+  return (
+    <Page>
+      <Head title="Help & support" text="Quick answers and safe guidance for your home recovery routine." />
+      <div className="support-grid">
+        <section className="card support-card support-main">
+          <i><MessageCircle size={23} /></i>
+          <span className="eyebrow">CARE TEAM SUPPORT</span>
+          <h2>Need help with your plan?</h2>
+          <p>Keep a note of the exercise, the time it happened and how you felt. It gives your care team a clearer picture at your next check-in.</p>
+          <button className="primary" onClick={() => window.location.href = "mailto:support@physiotrack.app?subject=PhysioTrack%20support%20request"}><Mail size={15} /> Contact support</button>
+        </section>
+        <section className="card support-card">
+          <i className="orange"><CalendarClock size={21} /></i>
+          <h3>Before your appointment</h3>
+          <ul><li>Complete only comfortable movements.</li><li>Bring your pain journal notes.</li><li>Share any changes in daily activity.</li></ul>
+        </section>
+      </div>
+      <section className="card faq-card">
+        <Title title="Frequently asked questions" sub="The most useful answers for getting started" />
+        {questions.map(([question, answer], index) => <button className="faq-row" key={question} onClick={() => setOpen(open === index ? -1 : index)}><span><b>{question}</b>{open === index && <small>{answer}</small>}</span><ChevronDown className={open === index ? "faq-open" : ""} size={18} /></button>)}
       </section>
     </Page>
   );

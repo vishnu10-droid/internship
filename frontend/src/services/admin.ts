@@ -1,57 +1,77 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { AdminAccount, AdminOverviewData, supabase } from "../supabase";
+
+export type AdminUser = AdminAccount;
+export type AdminOverview = AdminOverviewData;
 
 export interface AdminStats {
   totalPatients: number;
   totalTherapists: number;
-  activePlans: number;
-  platformActivity: number;
+  totalAdmins: number;
+  totalAppointments: number;
+  pendingAppointments: number;
 }
 
-export interface AdminService {
-  stats: AdminStats;
-  isLoading: boolean;
-  refresh: () => void;
-}
+const emptyOverview: AdminOverview = {
+  patients: [],
+  therapists: [],
+  admins: [],
+  totalTherapists: 0,
+  counts: {},
+  pendingAppointments: 0,
+  appointments: [],
+  recentActivity: [],
+};
 
 export function useAdminService() {
-  const [stats, setStats] = useState<AdminStats>({
-    totalPatients: 0,
-    totalTherapists: 0,
-    activePlans: 0,
-    platformActivity: 0,
-  });
+  const [overview, setOverview] = useState<AdminOverview>(emptyOverview);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [logs, setLogs] = useState<
+    Array<{ id: string; action?: string; details?: any; created_at?: string; actor?: AdminAccount | null }>
+  >([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    fetchStats();
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    setError("");
+    const [overviewResult, usersResult, logsResult] = await Promise.all([
+      supabase.admin.getOverview(),
+      supabase.admin.listUsers(),
+      supabase.admin.listAuditLogs(150),
+    ]);
+    const failed = overviewResult.error || usersResult.error || logsResult.error;
+    if (failed) {
+      setError(failed.message);
+    } else {
+      setOverview(overviewResult.data);
+      setUsers(usersResult.data);
+      setLogs(logsResult.data);
+    }
+    setIsLoading(false);
   }, []);
 
-  const fetchStats = async () => {
-    setIsLoading(true);
-    try {
-      const totalPatients = parseInt(localStorage.getItem("admin-total-patients") || "0");
-      const totalTherapists = parseInt(localStorage.getItem("admin-total-therapists") || "0");
-      const activePlans = parseInt(localStorage.getItem("admin-active-plans") || "0");
-      const platformActivity = parseInt(localStorage.getItem("admin-platform-activity") || "0");
-
-      setStats({
-        totalPatients,
-        totalTherapists,
-        activePlans,
-        platformActivity,
-      });
-    } catch (error) {
-      console.error("Failed to fetch admin stats:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return {
-    stats,
+    overview,
+    users,
+    logs,
+    stats: {
+      totalPatients: overview.patients.length,
+      totalTherapists: overview.therapists.length,
+      totalAdmins: overview.admins.length,
+      totalAppointments: overview.appointments.length,
+      pendingAppointments: overview.pendingAppointments,
+    },
     isLoading,
-    refresh: fetchStats,
+    error,
+    refresh: load,
+    setUsers,
+    setLogs,
   };
 }

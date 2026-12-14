@@ -133,7 +133,17 @@ const serialize = (record) => {
 
 const addPatientDetails = async (items, include) => {
   if (!include?.split(",").includes("patients")) return items;
-  const ids = [...new Set(items.map((item) => item.patient_id).filter(Boolean))];
+  // Records imported from an earlier provider can contain UUID/string patient
+  // ids. Mongo only accepts ObjectIds for the User lookup; retain the record
+  // but omit its optional joined patient details instead of failing the whole
+  // list endpoint with a CastError.
+  const ids = [
+    ...new Set(
+      items
+        .map((item) => item.patient_id)
+        .filter((id) => typeof id === "string" && mongoose.isValidObjectId(id)),
+    ),
+  ];
   const users = await User.find({ _id: { $in: ids } }).select("full_name email role createdAt");
   const usersById = new Map(users.map((user) => [user._id.toString(), user]));
 

@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import authRoutes from "./routes/authRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import recordRoutes from "./routes/recordRoutes.js";
 
 const app = express();
@@ -32,6 +33,7 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/admin", adminRoutes);
 app.use("/api/records", recordRoutes);
 
 app.use((req, res) => {
@@ -41,9 +43,14 @@ app.use((req, res) => {
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
 
-  const status = error.status || (error.name === "ValidationError" ? 400 : 500);
-  const message =
-    status >= 500 ? "An unexpected server error occurred" : error.message;
+  const isInvalidInput = ["ValidationError", "CastError", "StrictModeError"].includes(error.name);
+  const isDatabaseUnavailable = ["MongooseServerSelectionError", "MongoNetworkError", "MongoServerError"].includes(error.name);
+  const status = error.status || (isInvalidInput ? 400 : isDatabaseUnavailable ? 503 : 500);
+  const message = status >= 500
+    ? status === 503
+      ? "The database is temporarily unavailable. Please try again shortly."
+      : "An unexpected server error occurred"
+    : error.message;
 
   if (status >= 500) console.error("Request failed:", error);
   res.status(status).json({ success: false, message });
