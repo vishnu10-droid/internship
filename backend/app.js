@@ -7,11 +7,21 @@ import recordRoutes from "./routes/recordRoutes.js";
 
 const app = express();
 
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: (process.env.CLIENT_URL || "http://localhost:5173")
-      .split(",")
-      .map((origin) => origin.trim()),
+    origin: (origin, callback) => {
+      // No Origin header (curl, server-to-server) is always allowed.
+      if (!origin) return callback(null, true);
+      // Vercel production/preview origins, e.g. https://my-app.vercel.app
+      const isVercelOrigin = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin);
+      if (allowedOrigins.includes(origin) || isVercelOrigin) return callback(null, true);
+      return callback(new Error("Not allowed by CORS"));
+    },
   })
 );
 

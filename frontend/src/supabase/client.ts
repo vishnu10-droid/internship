@@ -26,7 +26,13 @@ export type AdminOverviewData = {
 type Filter = { field: string; operator: "eq" | "gte" | "lte"; value: unknown };
 type AuthEvent = "SIGNED_IN" | "SIGNED_OUT";
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
+// Vite inlines this at build time. Local dev uses the local backend; deployed
+// builds fall back to the Render API so a missing Vercel env var can't silently
+// point the browser at localhost.
+const DEFAULT_API_URL = import.meta.env.DEV
+  ? "http://localhost:5000/api"
+  : "https://internship-1-xfe5.onrender.com/api";
+const API_BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/$/, "");
 const TOKEN_KEY = "physiotrack-access-token";
 const listeners = new Set<(event: AuthEvent, session: any) => void>();
 
