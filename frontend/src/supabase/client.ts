@@ -29,10 +29,18 @@ type AuthEvent = "SIGNED_IN" | "SIGNED_OUT";
 // Vite inlines this at build time. Local dev uses the local backend; deployed
 // builds fall back to the Render API so a missing Vercel env var can't silently
 // point the browser at localhost.
-const DEFAULT_API_URL = import.meta.env.DEV
-  ? "http://localhost:5000/api"
-  : "https://internship-1-xfe5.onrender.com/api";
-const API_BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/$/, "");
+const LOCAL_API_URL = "http://localhost:5000/api";
+const DEPLOYED_API_URL = "https://internship-1-xfe5.onrender.com/api";
+const DEFAULT_API_URL = import.meta.env.DEV ? LOCAL_API_URL : DEPLOYED_API_URL;
+const configuredApiUrl = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+// A committed .env or a stale dashboard variable can point the deployed site at
+// localhost, where nothing is listening for real users. Never allow that in a
+// production build.
+const isLocalhostUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configuredApiUrl);
+const API_BASE_URL =
+  configuredApiUrl && !(isLocalhostUrl && !import.meta.env.DEV)
+    ? configuredApiUrl
+    : DEFAULT_API_URL;
 const TOKEN_KEY = "physiotrack-access-token";
 const listeners = new Set<(event: AuthEvent, session: any) => void>();
 
